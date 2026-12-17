@@ -909,6 +909,19 @@ class SolarBackgroundService:
         if read_soc:
             # 40515 je U16, gain 10 -> %
             soc_val = float(read_soc[0]) / 10.0
+
+        # Aktualne nastavena regulacia vykonu na SmartLoggere (reg 40428, I16, gain 10).
+        # Unit 0 = SmartLogger (rovnaky unit, na ktory sa zapisuje vykon).
+        power_adjust_pct = None
+        try:
+            _pa = self.tcp_read_holding_registers(device_id, 0, 40428, 1)
+            if _pa:
+                _raw_pa = _pa[0]
+                if _raw_pa > 32767:
+                    _raw_pa -= 65536
+                power_adjust_pct = round(_raw_pa / 10.0, 1)
+        except Exception:
+            power_adjust_pct = None
         
         # Citaj pripojene striedace zo SmartLoggera.
         # POZOR: sken 32 adries pri 5 s timeoute blokoval cyklus aj 50 s a data
@@ -949,6 +962,7 @@ class SolarBackgroundService:
             'freq': freq_val,
             'status_msg': status_msg,
             'smartlogger_sn': esn_val,
+            'power_adjust_pct': power_adjust_pct,
             'inverters_via_tcp': inverters
         }
 
@@ -1164,6 +1178,7 @@ class SolarBackgroundService:
                                 'serial_number': (str(d.get('smartlogger_sn') or '') or serial_map.get(sid, '')),
                                 'power_ac': float(d.get('power_ac', 0) or 0),
                                 'battery_soc': float(d.get('battery_soc', 0) or 0),
+                                'power_pct': (round(float(d.get('power_adjust_pct')), 1) if d.get('power_adjust_pct') is not None else None),
                                 'status_msg': str(d.get('status_msg', ''))[:120],
                                 'fw_version': str(d.get('fw_version', '') or '')[:40],
                                 'is_smartlogger': _is_sl,
@@ -1866,7 +1881,8 @@ class SolarBackgroundService:
                             'temp': 0.0,
                             'freq': 50.0,
                             'status_msg': f'Via SmartLogger ({tcp_result.get("ip", "?")})',
-                            'via_smartlogger': True
+                            'via_smartlogger': True,
+                            'power_adjust_pct': tcp_result.get('power_adjust_pct')
                         }
                         try:
                             self.ai_service.learn_from_telemetry(power_ac=inv['power_ac'], battery_soc=inv['battery_soc'])
@@ -1889,6 +1905,7 @@ class SolarBackgroundService:
                     'temp': temp_val,
                     'freq': freq_val,
                     'status_msg': status_msg,
+                    'power_adjust_pct': (tcp_result.get('power_adjust_pct') if tcp_result else None),
                     '_ts': time.time()
                 }
 
